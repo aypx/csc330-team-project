@@ -1,0 +1,30 @@
+<%- include('partials/header') %>
+<%- include('partials/nav') %>
+
+<main class="container">
+  <section class="auth-card">
+    <h1>Create your account</h1>
+    <p>Set up a profile to start tracking income.</p>
+    <% if (error) { %>
+      <p class="form-error" role="alert"><%= error %></p>
+    <% } %>
+    <form class="auth-form" action="/signup" method="POST">
+      <div class="form-group">
+        <label for="name">Name</label>
+        <input type="text" id="name" name="name" value="<%= name %>" autocomplete="name" maxlength="80" required>
+      </div>
+      <div class="form-group">
+        <label for="email">Email</label>
+        <input type="email" id="email" name="email" value="<%= email %>" autocomplete="email" required>
+      </div>
+      <div class="form-group">
+        <label for="password">Password (at least 8 characters)</label>
+        <input type="password" id="password" name="password" autocomplete="new-password" minlength="8" maxlength="128" required>
+      </div>
+      <button type="submit" class="btn-submit">Sign up</button>
+    </form>
+    <p class="auth-footer">Already registered? <a href="/signin">Sign in</a></p>
+  </section>
+</main>
+
+<%- include('partials/footer') %>

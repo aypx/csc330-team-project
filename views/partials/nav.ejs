@@ -1,0 +1,14 @@
+<nav class="navbar">
+  <a class="nav-brand" href="/">Budget Tracker</a>
+  <div class="nav-actions">
+    <% if (currentUser) { %>
+      <a href="/profile"><%= currentUser.name %></a>
+      <form action="/signout" method="POST">
+        <button type="submit" class="nav-button">Sign out</button>
+      </form>
+    <% } else { %>
+      <a href="/signin">Sign in</a>
+      <a href="/signup">Sign up</a>
+    <% } %>
+  </div>
+</nav>

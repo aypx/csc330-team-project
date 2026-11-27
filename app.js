@@ -1,0 +1,295 @@
+
+require('dotenv').config();
+
+const express = require('express');
+const path = require('path');
+const crypto = require('crypto');
+const session = require('express-session');
+const {Pool} = require('pg');
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+const pool = new Pool({connectionString: process.env.DATABASE_URL});
+
+app.set('view engine', 'ejs');
+app.set('views', path.join(__dirname, 'views'));
+app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.urlencoded({extended: false }));
+
+app.use(session({
+  secret: process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex'),
+  resave: false,
+  saveUninitialized: false,
+  cookie: {httpOnly: true, sameSite: 'lax'}
+}));
+
+app.use((req, res, next) => {
+  if (req.session.userId) {
+    res.locals.currentUser = {
+      id: req.session.userId,
+      name: req.session.userName,
+      email: req.session.userEmail
+    };
+  } else {
+    res.locals.currentUser = null;
+  }
+
+  next();
+});
+
+function requireLogin(req, res, next) {
+  if (!req.session.userId) {
+    res.redirect('/signin');
+    return;
+  }
+
+  req.userId = req.session.userId;
+  next();
+}
+
+function passwordMatches(password, user) {
+  const hash = crypto.scryptSync(password, user.password_salt, 64);
+  return crypto.timingSafeEqual(hash, Buffer.from(user.password_hash, 'hex'));
+}
+
+function startSession(req, user, res, next) {
+  req.session.regenerate(error => {
+    if (error) return next(error);
+
+    req.session.userId = user.id;
+    req.session.userName = user.name;
+    req.session.userEmail = user.email;
+
+    res.redirect('/profile');
+  });
+}
+
+async function showDashboard(res, userId, error) {
+  const [incomeResult, userResult] = await Promise.all([
+    pool.query(
+      'SELECT id, description, amount FROM income_entries WHERE user_id = $1 ORDER BY id DESC',
+      [userId]
+    ),
+    pool.query('SELECT expected_income FROM users WHERE id = $1', [userId])
+  ]);
+
+  const incomeEntries = incomeResult.rows.map(entry => ({
+    ...entry,
+    amount: Number(entry.amount)
+  }));
+
+  const totalIncome = incomeEntries.reduce((total, entry) => total + entry.amount, 0);
+
+  res.render('home', {
+    incomeEntries,
+    totalIncome,
+    expectedIncome: Number(userResult.rows[0].expected_income),
+    error
+  });
+}
+
+app.get('/', requireLogin, async (req, res) => {
+  await showDashboard(res, req.userId, null);
+});
+
+app.get('/signup', (req, res) => {
+  res.render('signup', {error: null, name: '', email: ''});
+});
+
+app.post('/signup', async (req, res, next) => {
+  let name = '';
+  let email = '';
+  let password = '';
+
+  if (typeof req.body.name === 'string') {
+    name = req.body.name.trim();
+  }
+
+  if (typeof req.body.email === 'string') {
+    email = req.body.email.trim().toLowerCase();
+  }
+
+  if (typeof req.body.password === 'string') {
+    password = req.body.password;
+  }
+
+  if (!email.includes('@') || !email.includes('.') ||
+      password.length < 8) {
+    res.status(400).render('signup', {
+      error: 'Enter your name, a valid email, and a password of at least 8 characters.',
+      name,
+      email
+    });
+    return;
+  }
+
+  const salt = crypto.randomBytes(16).toString('hex');
+  const passwordHash = crypto.scryptSync(password, salt, 64).toString('hex');
+
+  const result = await pool.query(
+    `INSERT INTO users (name, email, password_hash, password_salt)
+     VALUES ($1, $2, $3, $4)
+     ON CONFLICT (email) DO NOTHING
+     RETURNING id, name, email`,
+    [name, email, passwordHash, salt]
+  );
+
+  if (!result.rows.length) {
+    res.status(409).render('signup', {
+      error: 'An account with that email already exists.',
+      name,
+      email
+    });
+    return;
+  }
+
+  startSession(req, result.rows[0], res, next);
+});
+
+app.get('/signin', (req, res) => {
+  res.render('signin', { error: null, email: '' });
+});
+
+app.post('/signin', async (req, res, next) => {
+  let email = '';
+  let password = '';
+
+  if (typeof req.body.email === 'string') {
+    email = req.body.email.trim().toLowerCase();
+  }
+
+  if (typeof req.body.password === 'string') {
+    password = req.body.password;
+  }
+
+  const result = await pool.query(
+    'SELECT id, name, email, password_hash, password_salt FROM users WHERE email = $1',
+    [email]
+  );
+
+  const user = result.rows[0];
+
+  if (!user || !password || !passwordMatches(password, user)) {
+    res.status(401).render('signin', {
+      error: 'Email or password is incorrect.',
+      email
+    });
+    return;
+  }
+
+  startSession(req, user, res, next);
+});
+
+app.get('/profile', requireLogin, async (req, res) => {
+  const result = await pool.query(
+    'SELECT id, name, email FROM users WHERE id = $1',
+    [req.userId]
+  );
+
+  if (!result.rows.length) {
+    res.redirect('/signin');
+    return;
+  }
+
+  res.render('profile', { user: result.rows[0] });
+});
+
+app.post('/income', requireLogin, async (req, res) => {
+  let description = '';
+
+  if (typeof req.body.description === 'string') {
+    description = req.body.description.trim();
+  }
+
+  const amount = Number(req.body.amount);
+
+  if (!description || description.length > 100 || !Number.isFinite(amount) || amount <= 0) {
+    res.status(400);
+    await showDashboard(res, req.userId, 'Enter a description and a valid income amount.');
+    return;
+  }
+
+  await pool.query(
+    'INSERT INTO income_entries (user_id, description, amount) VALUES ($1, $2, $3)',
+    [req.userId, description, Math.round(amount * 100) / 100]
+  );
+
+  res.redirect('/');
+});
+
+app.post('/income/:id/delete', requireLogin, async (req, res) => {
+  const result = await pool.query(
+    'DELETE FROM income_entries WHERE id = $1 AND user_id = $2 RETURNING id',
+    [req.params.id, req.userId]
+  );
+
+  if (!result.rows.length) {
+    res.status(404).send('Income entry not found.');
+    return;
+  }
+
+  res.redirect('/');
+});
+
+app.post('/prediction', requireLogin, async (req, res) => {
+  const amount = Number(req.body.expectedIncome);
+
+  if (!Number.isFinite(amount) || amount < 0) {
+    res.status(400);
+    await showDashboard(res, req.userId, 'Enter a valid expected income amount.');
+    return;
+  }
+
+  await pool.query(
+    'UPDATE users SET expected_income = $1 WHERE id = $2',
+    [Math.round(amount * 100) / 100, req.userId]
+  );
+
+  res.redirect('/');
+});
+
+app.post('/signout', requireLogin, (req, res, next) => {
+  req.session.destroy(error => {
+    if (error) return next(error);
+    res.redirect('/signin');
+  });
+});
+
+app.use((req, res) => {
+  res.status(404).render('404');
+});
+
+app.listen(PORT, () => {
+  console.log(`Budget app is running at http://localhost:${PORT}`);
+});
+
+/*
+async function start() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id SERIAL PRIMARY KEY,
+      name VARCHAR(80) NOT NULL,
+      email VARCHAR(254) UNIQUE NOT NULL,
+      password_hash TEXT NOT NULL,
+      password_salt TEXT NOT NULL,
+      expected_income NUMERIC(12, 2) NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS income_entries (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      description VARCHAR(100) NOT NULL,
+      amount NUMERIC(12, 2) NOT NULL CHECK (amount > 0),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+
+  app.listen(PORT, () => {
+    console.log(`Budget app is running at http://localhost:${PORT}`);
+  });
+}
+
+start().catch(error => {
+  console.error('Could not start the budget app:', error.message);
+  process.exitCode = 1;
+});
+*/
