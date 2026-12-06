@@ -6,6 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const session = require('express-session');
 const {Pool} = require('pg');
+const {parseMoney, validateIncome, validateSignup, validEntryId, totalIncome: sumIncome} = require('./lib/budget-validation');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -78,7 +79,7 @@ async function showDashboard(res, userId, error) {
     amount: Number(entry.amount)
   }));
 
-  const totalIncome = incomeEntries.reduce((total, entry) => total + entry.amount, 0);
+  const totalIncome = sumIncome(incomeEntries);
 
   res.render('home', {
     incomeEntries,
@@ -97,26 +98,11 @@ app.get('/signup', (req, res) => {
 });
 
 app.post('/signup', async (req, res, next) => {
-  let name = '';
-  let email = '';
-  let password = '';
+  const {name, email, password, valid} = validateSignup(req.body);
 
-  if (typeof req.body.name === 'string') {
-    name = req.body.name.trim();
-  }
-
-  if (typeof req.body.email === 'string') {
-    email = req.body.email.trim().toLowerCase();
-  }
-
-  if (typeof req.body.password === 'string') {
-    password = req.body.password;
-  }
-
-  if (!email.includes('@') || !email.includes('.') ||
-      password.length < 8) {
+  if (!valid) {
     res.status(400).render('signup', {
-      error: 'Enter your name, a valid email, and a password of at least 8 characters.',
+      error: 'Enter your name, a valid email, and a password of 8 to 128 characters.',
       name,
       email
     });
@@ -195,29 +181,29 @@ app.get('/profile', requireLogin, async (req, res) => {
 });
 
 app.post('/income', requireLogin, async (req, res) => {
-  let description = '';
+  const income = validateIncome(req.body);
 
-  if (typeof req.body.description === 'string') {
-    description = req.body.description.trim();
-  }
-
-  const amount = Number(req.body.amount);
-
-  if (!description || description.length > 100 || !Number.isFinite(amount) || amount <= 0) {
+  if (!income) {
     res.status(400);
     await showDashboard(res, req.userId, 'Enter a description and a valid income amount.');
     return;
   }
 
+  const {description, amount} = income;
   await pool.query(
     'INSERT INTO income_entries (user_id, description, amount) VALUES ($1, $2, $3)',
-    [req.userId, description, Math.round(amount * 100) / 100]
+    [req.userId, description, amount]
   );
 
   res.redirect('/');
 });
 
 app.post('/income/:id/delete', requireLogin, async (req, res) => {
+  if (!validEntryId(req.params.id)) {
+    res.status(400).send('Invalid income entry ID.');
+    return;
+  }
+
   const result = await pool.query(
     'DELETE FROM income_entries WHERE id = $1 AND user_id = $2 RETURNING id',
     [req.params.id, req.userId]
@@ -232,9 +218,9 @@ app.post('/income/:id/delete', requireLogin, async (req, res) => {
 });
 
 app.post('/prediction', requireLogin, async (req, res) => {
-  const amount = Number(req.body.expectedIncome);
+  const amount = parseMoney(req.body?.expectedIncome, {allowZero: true});
 
-  if (!Number.isFinite(amount) || amount < 0) {
+  if (amount === null) {
     res.status(400);
     await showDashboard(res, req.userId, 'Enter a valid expected income amount.');
     return;
@@ -242,7 +228,7 @@ app.post('/prediction', requireLogin, async (req, res) => {
 
   await pool.query(
     'UPDATE users SET expected_income = $1 WHERE id = $2',
-    [Math.round(amount * 100) / 100, req.userId]
+    [amount, req.userId]
   );
 
   res.redirect('/');
@@ -257,6 +243,13 @@ app.post('/signout', requireLogin, (req, res, next) => {
 
 app.use((req, res) => {
   res.status(404).render('404');
+});
+
+app.use((error, req, res, next) => {
+  if (res.headersSent) return next(error);
+  console.error('Request failed:', error.message);
+  const status = error.status >= 400 && error.status < 500 ? error.status : 500;
+  res.status(status).send(status === 500 ? 'Something went wrong. Please try again.' : 'Invalid request.');
 });
 
 app.listen(PORT, () => {
