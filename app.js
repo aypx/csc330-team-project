@@ -101,6 +101,52 @@ function getCurrentMonth() {
   return year + '-' + month;
 }
 
+function getCurrentDate() {
+  const today = new Date();
+
+  const year = today.getFullYear();
+  let month = today.getMonth() + 1;
+  let day = today.getDate();
+
+  if (month < 10) {
+    month = '0' + month;
+  }
+
+  if (day < 10) {
+    day = '0' + day;
+  }
+
+  return year + '-' + month + '-' + day;
+}
+
+function isValidDate(dateValue) {
+  if (typeof dateValue !== 'string' || dateValue.length !== 10) {
+    return false;
+  }
+
+  const parts = dateValue.split('-');
+
+  if (parts.length !== 3) {
+    return false;
+  }
+
+  const year = Number(parts[0]);
+  const month = Number(parts[1]);
+  const day = Number(parts[2]);
+
+  const date = new Date(year, month - 1, day);
+
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
 async function showDashboard(res, userId, error, selectedMonth) {
   if (!selectedMonth) {
     selectedMonth = getCurrentMonth();
@@ -193,7 +239,7 @@ async function showDashboard(res, userId, error, selectedMonth) {
 
 // Dashboard
 app.get('/', requireLogin, async (req, res) => {
-  await showDashboard(res, req.userId, null);
+  await showDashboard(res, req.userId, null, req.query.month);
 });
 
 // Signup
@@ -289,18 +335,20 @@ app.get('/profile', requireLogin, async (req, res) => {
 // Add income
 app.post('/income', requireLogin, async (req, res) => {
   const income = validateIncome(req.body);
+  const date = req.body.date;
 
-  if (!income) {
+  if (!income || !isValidDate(date)) {
     res.status(400);
-    await showDashboard(res, req.userId, 'Enter a description and a valid income amount.');
+    await showDashboard(res, req.userId, 'Enter a valid description, amount, and date.');
     return;
   }
 
   const {description, amount} = income;
 
   await pool.query(
-    'INSERT INTO income_entries (user_id, description, amount) VALUES ($1, $2, $3)',
-    [req.userId, description, amount]
+    `INSERT INTO income_entries (user_id, description, amount, created_at)
+     VALUES ($1, $2, $3, $4)`,
+    [req.userId, description, amount, date]
   );
 
   res.redirect('/');
