@@ -116,6 +116,22 @@ async function showDashboard(res, userId, error) {
     amount: Number(entry.amount)
   }));
 
+  const categoryResult = await pool.query(
+  `SELECT category, SUM(amount) AS total
+   FROM expenses
+   WHERE user_id = $1
+   GROUP BY category
+   ORDER BY total DESC`,
+  [req.session.userId]
+  );
+
+  categoryTotals: categoryResult.rows.map(function (row) {
+  return {
+    category: row.category,
+    total: Number(row.total)
+  };
+  });
+
   const totalIncome = sumIncome(incomeEntries);
   const totalExpenses = sumIncome(expenseEntries);
 

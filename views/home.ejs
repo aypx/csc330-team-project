@@ -157,6 +157,23 @@
       <p class="empty-state">No expenses yet</p>
     <% } %>
   </section>
+
+  <section class="card">
+  <h2>Spending by Category</h2>
+
+  <% if (categoryTotals.length === 0) { %>
+    <p>No expenses recorded yet.</p>
+  <% } else { %>
+    <% categoryTotals.forEach(function (item) { %>
+      <div class="category-row">
+        <div class="category-info">
+          <span><%= item.category %></span>
+          <strong>$<%= item.total.toFixed(2) %></strong>
+        </div>
+      </div>
+    <% }); %>
+  <% } %>
+</section>
 </main>
 
 <%- include('partials/footer') %>
