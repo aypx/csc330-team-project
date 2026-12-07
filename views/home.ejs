@@ -10,6 +10,23 @@
     <p>Track your income, expenses, and remaining balance.</p>
   </header>
 
+  <section class="budget-section">
+    <h2>Choose a month</h2>
+
+    <form action="/" method="GET" class="budget-form">
+      <div class="form-group">
+        <label for="month">Select month</label>
+        <input
+          type="month"
+          id="month"
+          name="month"
+          value="<%= selectedMonth %>"
+          required>
+      </div>
+      <button type="submit" class="btn-submit">View month</button>
+    </form>
+  </section>
+
   <% if (error) { %>
     <p class="form-error"><%= error %></p>
   <% } %>

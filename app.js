@@ -88,12 +88,48 @@ function startSession(req, user, res, next) {
   });
 }
 
+function getCurrentMonth() {
+  const today = new Date();
 
-async function showDashboard(res, userId, error) {
+  const year = today.getFullYear();
+  let month = today.getMonth() + 1;
+
+  if (month < 10) {
+    month = '0' + month;
+  }
+
+  return year + '-' + month;
+}
+
+async function showDashboard(res, userId, error, selectedMonth) {
+  if (!selectedMonth) {
+    selectedMonth = getCurrentMonth();
+  }
+
+  const monthParts = selectedMonth.split('-');
+  const year = Number(monthParts[0]);
+  const month = Number(monthParts[1]);
+
+  if (
+    monthParts.length !== 2 ||
+    year < 1 ||
+    month < 1 ||
+    month > 12
+  ) {
+    selectedMonth = getCurrentMonth();
+  }
+
+  const startDate = selectedMonth + '-01';
+
   const [incomeResult, userResult, expenseResult, categoryResult] = await Promise.all([
     pool.query(
-      'SELECT id, description, amount FROM income_entries WHERE user_id = $1 ORDER BY id DESC',
-      [userId]
+      `SELECT id, description, amount
+       FROM income_entries
+       WHERE user_id = $1
+       AND created_at >= $2::date
+       AND created_at < ($2::date + INTERVAL '1 month')
+       ORDER BY created_at DESC`,
+      [userId, startDate]
     ),
 
     pool.query(
@@ -102,17 +138,24 @@ async function showDashboard(res, userId, error) {
     ),
 
     pool.query(
-      'SELECT id, description, amount, category FROM expenses WHERE user_id = $1 ORDER BY id DESC',
-      [userId]
+      `SELECT id, description, amount, category
+       FROM expenses
+       WHERE user_id = $1
+       AND created_at >= $2::date
+       AND created_at < ($2::date + INTERVAL '1 month')
+       ORDER BY created_at DESC`,
+      [userId, startDate]
     ),
 
     pool.query(
       `SELECT category, SUM(amount) AS total
        FROM expenses
        WHERE user_id = $1
+       AND created_at >= $2::date
+       AND created_at < ($2::date + INTERVAL '1 month')
        GROUP BY category
        ORDER BY total DESC`,
-      [userId]
+      [userId, startDate]
     )
   ]);
 
@@ -143,10 +186,10 @@ async function showDashboard(res, userId, error) {
     totalIncome,
     totalExpenses,
     expectedIncome: Number(userResult.rows[0].expected_income),
+    selectedMonth,
     error
   });
 }
-
 
 // Dashboard
 app.get('/', requireLogin, async (req, res) => {
