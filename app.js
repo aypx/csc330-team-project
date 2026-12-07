@@ -1,6 +1,9 @@
 
 require('dotenv').config();
 
+console.log('DATABASE_URL loaded:', Boolean(process.env.DATABASE_URL));
+console.log('DATABASE_URL value exists:', typeof process.env.DATABASE_URL);
+
 const express = require('express');
 const path = require('path');
 const crypto = require('crypto');
@@ -256,7 +259,6 @@ app.listen(PORT, () => {
   console.log(`Budget app is running at http://localhost:${PORT}`);
 });
 
-/*
 async function start() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS users (
@@ -285,4 +287,3 @@ start().catch(error => {
   console.error('Could not start the budget app:', error.message);
   process.exitCode = 1;
 });
-*/
