@@ -88,8 +88,9 @@ function startSession(req, user, res, next) {
   });
 }
 
+
 async function showDashboard(res, userId, error) {
-  const [incomeResult, userResult, expenseResult] = await Promise.all([
+  const [incomeResult, userResult, expenseResult, categoryResult] = await Promise.all([
     pool.query(
       'SELECT id, description, amount FROM income_entries WHERE user_id = $1 ORDER BY id DESC',
       [userId]
@@ -102,6 +103,15 @@ async function showDashboard(res, userId, error) {
 
     pool.query(
       'SELECT id, description, amount, category FROM expenses WHERE user_id = $1 ORDER BY id DESC',
+      [userId]
+    ),
+
+    pool.query(
+      `SELECT category, SUM(amount) AS total
+       FROM expenses
+       WHERE user_id = $1
+       GROUP BY category
+       ORDER BY total DESC`,
       [userId]
     )
   ]);
@@ -116,20 +126,11 @@ async function showDashboard(res, userId, error) {
     amount: Number(entry.amount)
   }));
 
-  const categoryResult = await pool.query(
-  `SELECT category, SUM(amount) AS total
-   FROM expenses
-   WHERE user_id = $1
-   GROUP BY category
-   ORDER BY total DESC`,
-  [req.session.userId]
-  );
-
-  categoryTotals: categoryResult.rows.map(function (row) {
-  return {
-    category: row.category,
-    total: Number(row.total)
-  };
+  const categoryTotals = categoryResult.rows.map(function (row) {
+    return {
+      category: row.category,
+      total: Number(row.total)
+    };
   });
 
   const totalIncome = sumIncome(incomeEntries);
@@ -138,12 +139,14 @@ async function showDashboard(res, userId, error) {
   res.render('home', {
     incomeEntries,
     expenseEntries,
+    categoryTotals,
     totalIncome,
     totalExpenses,
     expectedIncome: Number(userResult.rows[0].expected_income),
     error
   });
 }
+
 
 // Dashboard
 app.get('/', requireLogin, async (req, res) => {

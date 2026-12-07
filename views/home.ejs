@@ -3,6 +3,7 @@
 <%- include('partials/nav') %>
 
 <main class="container">
+
   <header class="page-heading">
     <p class="eyebrow">PERSONAL FINANCE</p>
     <h1>Budget dashboard</h1>
@@ -10,13 +11,14 @@
   </header>
 
   <% if (error) { %>
-    <p class="form-error" role="alert"><%= error %></p>
+    <p class="form-error"><%= error %></p>
   <% } %>
 
-  <section class="budget-section" aria-labelledby="overview-heading">
-    <h2 id="overview-heading">Overview</h2>
+  <section class="budget-section">
+    <h2>Overview</h2>
 
     <div class="budget-summary">
+
       <article class="summary-card">
         <span>Total income</span>
         <strong>$<%= totalIncome.toFixed(2) %></strong>
@@ -36,13 +38,46 @@
         <span>Expected income</span>
         <strong>$<%= expectedIncome.toFixed(2) %></strong>
       </article>
+
     </div>
   </section>
 
-  <section class="budget-section" aria-labelledby="add-income-heading">
-    <h2 id="add-income-heading">Add income</h2>
+  <section class="budget-section">
+    <h2>Spending by Category</h2>
+
+    <% if (categoryTotals.length === 0) { %>
+
+      <p class="empty-state">No expenses recorded yet.</p>
+
+    <% } else { %>
+
+      <% categoryTotals.forEach(function (item) { %>
+
+        <div class="category-row">
+
+          <div class="category-info">
+            <span><%= item.category %></span>
+            <strong>$<%= item.total.toFixed(2) %></strong>
+          </div>
+
+          <div class="category-bar">
+            <div class="category-bar-fill"
+              style="width: <%= (item.total / totalExpenses) * 100 %>%">
+            </div>
+          </div>
+
+        </div>
+
+      <% }); %>
+
+    <% } %>
+  </section>
+
+  <section class="budget-section">
+    <h2>Add income</h2>
 
     <form class="budget-form" action="/income" method="POST">
+
       <div class="form-group">
         <label for="income-description">Description</label>
         <input type="text" id="income-description" name="description" placeholder="e.g. Paycheck" required>
@@ -54,13 +89,15 @@
       </div>
 
       <button type="submit" class="btn-submit">Add income</button>
+
     </form>
   </section>
 
-  <section class="budget-section" aria-labelledby="add-expense-heading">
-    <h2 id="add-expense-heading">Add expense</h2>
+  <section class="budget-section">
+    <h2>Add expense</h2>
 
     <form class="budget-form" action="/expenses" method="POST">
+
       <div class="form-group">
         <label for="expense-description">Description</label>
         <input type="text" id="expense-description" name="description" placeholder="e.g. Weekly groceries" required>
@@ -73,6 +110,7 @@
 
       <div class="form-group">
         <label for="expense-category">Category</label>
+
         <select id="expense-category" name="category" required>
           <option value="">Choose a category</option>
           <option value="Housing">Housing</option>
@@ -88,92 +126,108 @@
       </div>
 
       <button type="submit" class="btn-submit">Add expense</button>
+
     </form>
   </section>
 
-  <section class="budget-section" aria-labelledby="prediction-heading">
-    <h2 id="prediction-heading">Income prediction</h2>
+  <section class="budget-section">
+    <h2>Income prediction</h2>
     <p class="section-description">Set the income amount you expect to receive.</p>
 
     <form class="budget-form prediction-form" action="/prediction" method="POST">
+
       <div class="form-group">
         <label for="expected-income">Expected amount</label>
         <input type="number" id="expected-income" name="expectedIncome" min="0" step="0.01" value="<%= expectedIncome.toFixed(2) %>" required>
       </div>
 
       <button type="submit" class="btn-submit">Save estimate</button>
+
     </form>
   </section>
 
-  <section class="budget-section" aria-labelledby="income-list-heading">
-    <h2 id="income-list-heading">Income entries</h2>
+  <section class="budget-section">
+    <h2>Income entries</h2>
 
-    <% if (incomeEntries.length) { %>
+    <% if (incomeEntries.length > 0) { %>
+
       <ul class="budget-list">
-        <% incomeEntries.forEach(entry => { %>
+
+        <% incomeEntries.forEach(function (entry) { %>
+
           <li>
+
             <span class="transaction-description">
               <strong><%= entry.description %></strong>
             </span>
 
             <span class="entry-actions">
-              <strong class="transaction-amount budget-income">+$<%= entry.amount.toFixed(2) %></strong>
+
+              <strong class="transaction-amount budget-income">
+                +$<%= entry.amount.toFixed(2) %>
+              </strong>
 
               <form action="/income/<%= entry.id %>/delete" method="POST">
-                <button type="submit" class="btn-remove" aria-label="Remove <%= entry.description %>">Remove</button>
+                <button type="submit" class="btn-remove">Remove</button>
               </form>
+
             </span>
+
           </li>
-        <% }) %>
+
+        <% }); %>
+
       </ul>
+
     <% } else { %>
-      <p class="empty-state">No income entries yet</p>
+
+      <p class="empty-state">No income entries yet.</p>
+
     <% } %>
   </section>
 
-  <section class="budget-section" aria-labelledby="expense-list-heading">
-    <h2 id="expense-list-heading">Expenses</h2>
+  <section class="budget-section">
+    <h2>Expenses</h2>
 
-    <% if (expenseEntries.length) { %>
+    <% if (expenseEntries.length > 0) { %>
+
       <ul class="budget-list">
-        <% expenseEntries.forEach(entry => { %>
+
+        <% expenseEntries.forEach(function (entry) { %>
+
           <li>
+
             <span class="transaction-description">
               <strong><%= entry.description %></strong>
               <small><%= entry.category %></small>
             </span>
 
             <span class="entry-actions">
-              <strong class="transaction-amount">-$<%= entry.amount.toFixed(2) %></strong>
+
+              <strong class="transaction-amount">
+                -$<%= entry.amount.toFixed(2) %>
+              </strong>
 
               <form action="/expenses/<%= entry.id %>/delete" method="POST">
-                <button type="submit" class="btn-remove" aria-label="Remove <%= entry.description %>">Remove</button>
+                <button type="submit" class="btn-remove">Remove</button>
               </form>
+
             </span>
+
           </li>
-        <% }) %>
+
+        <% }); %>
+
       </ul>
+
     <% } else { %>
-      <p class="empty-state">No expenses yet</p>
+
+      <p class="empty-state">No expenses yet.</p>
+
     <% } %>
+
   </section>
 
-  <section class="card">
-  <h2>Spending by Category</h2>
-
-  <% if (categoryTotals.length === 0) { %>
-    <p>No expenses recorded yet.</p>
-  <% } else { %>
-    <% categoryTotals.forEach(function (item) { %>
-      <div class="category-row">
-        <div class="category-info">
-          <span><%= item.category %></span>
-          <strong>$<%= item.total.toFixed(2) %></strong>
-        </div>
-      </div>
-    <% }); %>
-  <% } %>
-</section>
 </main>
 
 <%- include('partials/footer') %>
