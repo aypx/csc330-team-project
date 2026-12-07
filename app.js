@@ -1,24 +1,44 @@
 
 require('dotenv').config();
 
-console.log('DATABASE_URL loaded:', Boolean(process.env.DATABASE_URL));
-console.log('DATABASE_URL value exists:', typeof process.env.DATABASE_URL);
-
 const express = require('express');
 const path = require('path');
 const crypto = require('crypto');
 const session = require('express-session');
 const {Pool} = require('pg');
-const {parseMoney, validateIncome, validateSignup, validEntryId, totalIncome: sumIncome} = require('./lib/budget-validation');
+
+const {
+  parseMoney,
+  validateIncome,
+  validateSignup,
+  validEntryId,
+  totalIncome: sumIncome
+} = require('./lib/budget-validation');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const pool = new Pool({connectionString: process.env.DATABASE_URL});
+
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL
+});
+
+const expenseCategories = [
+  'Housing',
+  'Bills & Utilities',
+  'Groceries',
+  'Transportation',
+  'Dining',
+  'Entertainment',
+  'Shopping',
+  'Health',
+  'Other'
+];
 
 app.set('view engine', 'ejs');
 app.set('views', path.join(__dirname, 'views'));
+
 app.use(express.static(path.join(__dirname, 'public')));
-app.use(express.urlencoded({extended: false }));
+app.use(express.urlencoded({extended: false}));
 
 app.use(session({
   secret: process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex'),
@@ -69,12 +89,21 @@ function startSession(req, user, res, next) {
 }
 
 async function showDashboard(res, userId, error) {
-  const [incomeResult, userResult] = await Promise.all([
+  const [incomeResult, userResult, expenseResult] = await Promise.all([
     pool.query(
       'SELECT id, description, amount FROM income_entries WHERE user_id = $1 ORDER BY id DESC',
       [userId]
     ),
-    pool.query('SELECT expected_income FROM users WHERE id = $1', [userId])
+
+    pool.query(
+      'SELECT expected_income FROM users WHERE id = $1',
+      [userId]
+    ),
+
+    pool.query(
+      'SELECT id, description, amount, category FROM expenses WHERE user_id = $1 ORDER BY id DESC',
+      [userId]
+    )
   ]);
 
   const incomeEntries = incomeResult.rows.map(entry => ({
@@ -82,20 +111,30 @@ async function showDashboard(res, userId, error) {
     amount: Number(entry.amount)
   }));
 
+  const expenseEntries = expenseResult.rows.map(entry => ({
+    ...entry,
+    amount: Number(entry.amount)
+  }));
+
   const totalIncome = sumIncome(incomeEntries);
+  const totalExpenses = sumIncome(expenseEntries);
 
   res.render('home', {
     incomeEntries,
+    expenseEntries,
     totalIncome,
+    totalExpenses,
     expectedIncome: Number(userResult.rows[0].expected_income),
     error
   });
 }
 
+// Dashboard
 app.get('/', requireLogin, async (req, res) => {
   await showDashboard(res, req.userId, null);
 });
 
+// Signup
 app.get('/signup', (req, res) => {
   res.render('signup', {error: null, name: '', email: ''});
 });
@@ -135,8 +174,9 @@ app.post('/signup', async (req, res, next) => {
   startSession(req, result.rows[0], res, next);
 });
 
+// Signin
 app.get('/signin', (req, res) => {
-  res.render('signin', { error: null, email: '' });
+  res.render('signin', {error: null, email: ''});
 });
 
 app.post('/signin', async (req, res, next) => {
@@ -169,6 +209,7 @@ app.post('/signin', async (req, res, next) => {
   startSession(req, user, res, next);
 });
 
+// Profile
 app.get('/profile', requireLogin, async (req, res) => {
   const result = await pool.query(
     'SELECT id, name, email FROM users WHERE id = $1',
@@ -180,9 +221,10 @@ app.get('/profile', requireLogin, async (req, res) => {
     return;
   }
 
-  res.render('profile', { user: result.rows[0] });
+  res.render('profile', {user: result.rows[0]});
 });
 
+// Add income
 app.post('/income', requireLogin, async (req, res) => {
   const income = validateIncome(req.body);
 
@@ -193,6 +235,7 @@ app.post('/income', requireLogin, async (req, res) => {
   }
 
   const {description, amount} = income;
+
   await pool.query(
     'INSERT INTO income_entries (user_id, description, amount) VALUES ($1, $2, $3)',
     [req.userId, description, amount]
@@ -201,6 +244,7 @@ app.post('/income', requireLogin, async (req, res) => {
   res.redirect('/');
 });
 
+// Delete income
 app.post('/income/:id/delete', requireLogin, async (req, res) => {
   if (!validEntryId(req.params.id)) {
     res.status(400).send('Invalid income entry ID.');
@@ -220,6 +264,49 @@ app.post('/income/:id/delete', requireLogin, async (req, res) => {
   res.redirect('/');
 });
 
+// Add expense
+app.post('/expenses', requireLogin, async (req, res) => {
+  const expense = validateIncome(req.body);
+  const category = req.body.category;
+
+  if (!expense || !expenseCategories.includes(category)) {
+    res.status(400);
+    await showDashboard(res, req.userId, 'Enter a valid description, amount, and category.');
+    return;
+  }
+
+  const {description, amount} = expense;
+
+  await pool.query(
+    `INSERT INTO expenses (user_id, description, amount, category)
+     VALUES ($1, $2, $3, $4)`,
+    [req.userId, description, amount, category]
+  );
+
+  res.redirect('/');
+});
+
+// Delete expense
+app.post('/expenses/:id/delete', requireLogin, async (req, res) => {
+  if (!validEntryId(req.params.id)) {
+    res.status(400).send('Invalid expense ID.');
+    return;
+  }
+
+  const result = await pool.query(
+    'DELETE FROM expenses WHERE id = $1 AND user_id = $2 RETURNING id',
+    [req.params.id, req.userId]
+  );
+
+  if (!result.rows.length) {
+    res.status(404).send('Expense not found.');
+    return;
+  }
+
+  res.redirect('/');
+});
+
+// Income prediction
 app.post('/prediction', requireLogin, async (req, res) => {
   const amount = parseMoney(req.body?.expectedIncome, {allowZero: true});
 
@@ -237,6 +324,7 @@ app.post('/prediction', requireLogin, async (req, res) => {
   res.redirect('/');
 });
 
+// Signout
 app.post('/signout', requireLogin, (req, res, next) => {
   req.session.destroy(error => {
     if (error) return next(error);
@@ -244,21 +332,29 @@ app.post('/signout', requireLogin, (req, res, next) => {
   });
 });
 
+// 404
 app.use((req, res) => {
   res.status(404).render('404');
 });
 
+// Error handling
 app.use((error, req, res, next) => {
   if (res.headersSent) return next(error);
+
   console.error('Request failed:', error.message);
-  const status = error.status >= 400 && error.status < 500 ? error.status : 500;
-  res.status(status).send(status === 500 ? 'Something went wrong. Please try again.' : 'Invalid request.');
+
+  const status = error.status >= 400 && error.status < 500
+    ? error.status
+    : 500;
+
+  res.status(status).send(
+    status === 500
+      ? 'Something went wrong. Please try again.'
+      : 'Invalid request.'
+  );
 });
 
-app.listen(PORT, () => {
-  console.log(`Budget app is running at http://localhost:${PORT}`);
-});
-
+// Create database tables and start server
 async function start() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS users (
@@ -269,11 +365,21 @@ async function start() {
       password_salt TEXT NOT NULL,
       expected_income NUMERIC(12, 2) NOT NULL DEFAULT 0
     );
+
     CREATE TABLE IF NOT EXISTS income_entries (
       id SERIAL PRIMARY KEY,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       description VARCHAR(100) NOT NULL,
       amount NUMERIC(12, 2) NOT NULL CHECK (amount > 0),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS expenses (
+      id SERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      description VARCHAR(100) NOT NULL,
+      amount NUMERIC(12, 2) NOT NULL CHECK (amount > 0),
+      category VARCHAR(40) NOT NULL,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
   `);

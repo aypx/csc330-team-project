@@ -1,11 +1,12 @@
+
 <%- include('partials/header') %>
 <%- include('partials/nav') %>
 
 <main class="container">
   <header class="page-heading">
     <p class="eyebrow">PERSONAL FINANCE</p>
-    <h1>Income dashboard</h1>
-    <p>Add income, remove entries, and set an expected income amount.</p>
+    <h1>Budget dashboard</h1>
+    <p>Track your income, expenses, and remaining balance.</p>
   </header>
 
   <% if (error) { %>
@@ -14,12 +15,24 @@
 
   <section class="budget-section" aria-labelledby="overview-heading">
     <h2 id="overview-heading">Overview</h2>
+
     <div class="budget-summary">
       <article class="summary-card">
-        <span>Total income recorded</span>
+        <span>Total income</span>
         <strong>$<%= totalIncome.toFixed(2) %></strong>
       </article>
+
+      <article class="summary-card">
+        <span>Total expenses</span>
+        <strong>$<%= totalExpenses.toFixed(2) %></strong>
+      </article>
+
       <article class="summary-card summary-card-balance">
+        <span>Remaining balance</span>
+        <strong>$<%= (totalIncome - totalExpenses).toFixed(2) %></strong>
+      </article>
+
+      <article class="summary-card">
         <span>Expected income</span>
         <strong>$<%= expectedIncome.toFixed(2) %></strong>
       </article>
@@ -28,40 +41,84 @@
 
   <section class="budget-section" aria-labelledby="add-income-heading">
     <h2 id="add-income-heading">Add income</h2>
+
     <form class="budget-form" action="/income" method="POST">
       <div class="form-group">
         <label for="income-description">Description</label>
         <input type="text" id="income-description" name="description" placeholder="e.g. Paycheck" required>
       </div>
+
       <div class="form-group">
         <label for="income-amount">Amount</label>
         <input type="number" id="income-amount" name="amount" min="0.01" step="0.01" required>
       </div>
+
       <button type="submit" class="btn-submit">Add income</button>
+    </form>
+  </section>
+
+  <section class="budget-section" aria-labelledby="add-expense-heading">
+    <h2 id="add-expense-heading">Add expense</h2>
+
+    <form class="budget-form" action="/expenses" method="POST">
+      <div class="form-group">
+        <label for="expense-description">Description</label>
+        <input type="text" id="expense-description" name="description" placeholder="e.g. Weekly groceries" required>
+      </div>
+
+      <div class="form-group">
+        <label for="expense-amount">Amount</label>
+        <input type="number" id="expense-amount" name="amount" min="0.01" step="0.01" required>
+      </div>
+
+      <div class="form-group">
+        <label for="expense-category">Category</label>
+        <select id="expense-category" name="category" required>
+          <option value="">Choose a category</option>
+          <option value="Housing">Housing</option>
+          <option value="Bills & Utilities">Bills & Utilities</option>
+          <option value="Groceries">Groceries</option>
+          <option value="Transportation">Transportation</option>
+          <option value="Dining">Dining</option>
+          <option value="Entertainment">Entertainment</option>
+          <option value="Shopping">Shopping</option>
+          <option value="Health">Health</option>
+          <option value="Other">Other</option>
+        </select>
+      </div>
+
+      <button type="submit" class="btn-submit">Add expense</button>
     </form>
   </section>
 
   <section class="budget-section" aria-labelledby="prediction-heading">
     <h2 id="prediction-heading">Income prediction</h2>
     <p class="section-description">Set the income amount you expect to receive.</p>
+
     <form class="budget-form prediction-form" action="/prediction" method="POST">
       <div class="form-group">
         <label for="expected-income">Expected amount</label>
         <input type="number" id="expected-income" name="expectedIncome" min="0" step="0.01" value="<%= expectedIncome.toFixed(2) %>" required>
       </div>
+
       <button type="submit" class="btn-submit">Save estimate</button>
     </form>
   </section>
 
   <section class="budget-section" aria-labelledby="income-list-heading">
     <h2 id="income-list-heading">Income entries</h2>
+
     <% if (incomeEntries.length) { %>
       <ul class="budget-list">
         <% incomeEntries.forEach(entry => { %>
           <li>
-            <span class="transaction-description"><strong><%= entry.description %></strong></span>
+            <span class="transaction-description">
+              <strong><%= entry.description %></strong>
+            </span>
+
             <span class="entry-actions">
               <strong class="transaction-amount budget-income">+$<%= entry.amount.toFixed(2) %></strong>
+
               <form action="/income/<%= entry.id %>/delete" method="POST">
                 <button type="submit" class="btn-remove" aria-label="Remove <%= entry.description %>">Remove</button>
               </form>
@@ -71,6 +128,33 @@
       </ul>
     <% } else { %>
       <p class="empty-state">No income entries yet</p>
+    <% } %>
+  </section>
+
+  <section class="budget-section" aria-labelledby="expense-list-heading">
+    <h2 id="expense-list-heading">Expenses</h2>
+
+    <% if (expenseEntries.length) { %>
+      <ul class="budget-list">
+        <% expenseEntries.forEach(entry => { %>
+          <li>
+            <span class="transaction-description">
+              <strong><%= entry.description %></strong>
+              <small><%= entry.category %></small>
+            </span>
+
+            <span class="entry-actions">
+              <strong class="transaction-amount">-$<%= entry.amount.toFixed(2) %></strong>
+
+              <form action="/expenses/<%= entry.id %>/delete" method="POST">
+                <button type="submit" class="btn-remove" aria-label="Remove <%= entry.description %>">Remove</button>
+              </form>
+            </span>
+          </li>
+        <% }) %>
+      </ul>
+    <% } else { %>
+      <p class="empty-state">No expenses yet</p>
     <% } %>
   </section>
 </main>
